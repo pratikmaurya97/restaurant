@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpiceRoute — Smart QR Restaurant Ordering</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      .print-grid { display: grid !important; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+      .qr-card { break-inside: avoid; border: 1px solid #cbd5e1; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen font-sans">
+
+  <!-- Top Navigation -->
+  <header class="no-print bg-slate-900 text-white sticky top-0 z-40 shadow">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <span class="bg-amber-500 text-slate-900 font-bold px-2.5 py-1 rounded-lg text-sm">SR</span>
+        <div>
+          <h1 class="font-bold text-base leading-tight">SpiceRoute Smart QR</h1>
+          <p id="syncBadge" class="text-[11px] text-amber-300">Checking sync mode...</p>
+        </div>
+      </div>
+      <nav class="flex gap-1.5 bg-slate-800 p-1 rounded-lg text-xs sm:text-sm">
+        <button data-tab="customer" class="tab-btn px-3 py-1.5 rounded-md font-medium bg-amber-500 text-slate-900">Customer View</button>
+        <button data-tab="counter" class="tab-btn px-3 py-1.5 rounded-md font-medium text-slate-300 hover:text-white">
+          Main Counter <span id="activeCountBadge" class="ml-1 bg-rose-500 text-white text-[10px] px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+        <button data-tab="qr" class="tab-btn px-3 py-1.5 rounded-md font-medium text-slate-300 hover:text-white">QR Setup</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+
+    <!-- ==================== 1. CUSTOMER VIEW ==================== -->
+    <section id="tab-customer" class="tab-panel">
+      <!-- Table & Mobile Login Box -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 mb-6">
+        <div class="flex flex-wrap items-end gap-3">
+          <div class="w-32">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Table Number</label>
+            <select id="custTable" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"></select>
+          </div>
+          <div class="flex-1 min-w-[200px]">
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Mobile Number (Order Resume / Edit ke liye)</label>
+            <input id="custMobile" type="tel" maxlength="10" placeholder="10-digit mobile number"
+              class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <button id="btnLoadOrder" class="bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold px-4 py-2 rounded-lg transition">
+            Start / Resume Order
+          </button>
+          <button id="btnSimRescan" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg transition" title="Test re-scanning the QR">
+            Simulate Re-Scan
+          </button>
+        </div>
+        <div id="orderStatusBanner" class="hidden mt-3 px-3 py-2 rounded-lg text-xs font-medium"></div>
+      </div>
+
+      <!-- Menu + Cart Layout -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Menu List -->
+        <div class="lg:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <input id="menuSearch" type="text" placeholder="Search dishes..."
+              class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            <div class="flex gap-1.5 text-xs">
+              <button data-filter="ALL" class="filter-btn px-3 py-1.5 rounded-full bg-slate-900 text-white font-medium">All</button>
+              <button data-filter="VEG" class="filter-btn px-3 py-1.5 rounded-full bg-white border border-slate-300 text-slate-700 font-medium">Veg</button>
+              <button data-filter="NON-VEG" class="filter-btn px-3 py-1.5 rounded-full bg-white border border-slate-300 text-slate-700 font-medium">Non-Veg</button>
+            </div>
+          </div>
+          <div id="menuGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+        </div>
+
+        <!-- Cart Summary -->
+        <div class="lg:col-span-1">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sticky top-20">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="font-bold text-base">Your Order</h2>
+              <span id="cartTableTag" class="text-xs font-semibold bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">Table 1</span>
+            </div>
+            <div id="cartItems" class="divide-y divide-slate-100 max-h-72 overflow-y-auto text-sm">
+              <p class="text-slate-400 text-xs py-6 text-center">Cart khali hai. Menu se items add karein.</p>
+            </div>
+            <div class="border-t border-slate-200 mt-4 pt-3 space-y-1.5 text-sm">
+              <div class="flex justify-between text-slate-600"><span>Subtotal</span><span id="cartSubtotal">₹0</span></div>
+              <div class="flex justify-between text-slate-600"><span>GST (5%)</span><span id="cartGst">₹0</span></div>
+              <div class="flex justify-between font-bold text-base text-slate-900 pt-1"><span>Total</span><span id="cartTotal">₹0</span></div>
+            </div>
+            <button id="btnSubmitOrder" class="mt-4 w-full bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold py-2.5 rounded-xl transition shadow-sm">
+              Submit Order to Counter
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. MAIN COUNTER VIEW ==================== -->
+    <section id="tab-counter" class="tab-panel hidden">
+      <!-- KPIs -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+        <div class="bg-white p-4 rounded-xl border border-slate-200">
+          <p class="text-xs text-slate-500">Active Tables</p>
+          <p id="kpiActive" class="text-2xl font-bold mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200">
+          <p class="text-xs text-slate-500">New / Updated</p>
+          <p id="kpiNew" class="text-2xl font-bold text-amber-600 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200">
+          <p class="text-xs text-slate-500">Preparing</p>
+          <p id="kpiPrep" class="text-2xl font-bold text-blue-600 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl border border-slate-200">
+          <p class="text-xs text-slate-500">Live Revenue</p>
+          <p id="kpiRev" class="text-2xl font-bold text-emerald-600 mt-1">₹0</p>
+        </div>
+      </div>
+
+      <!-- Table Occupancy Map -->
+      <div class="bg-white p-4 rounded-xl border border-slate-200 mb-6">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Table Occupancy Map (1–10)</h3>
+        <div id="tableMap" class="grid grid-cols-5 sm:grid-cols-10 gap-2"></div>
+      </div>
+
+      <!-- Live Orders Feed -->
+      <h2 class="font-bold text-lg mb-3">Live Counter Orders</h2>
+      <div id="counterOrders" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- ==================== 3. QR SETUP VIEW ==================== -->
+    <section id="tab-qr" class="tab-panel hidden">
+      <div class="no-print bg-white p-5 rounded-2xl border border-slate-200 mb-6">
+        <h2 class="font-bold text-base mb-1">Table QR Code Generator</h2>
+        <p class="text-xs text-slate-500 mb-3">Apna live Netlify / GitHub Pages URL yahan verify karein aur har table ka scannable QR print ya download karein.</p>
+        <div class="flex flex-wrap gap-2">
+          <input id="qrBaseUrl" type="url" class="flex-1 min-w-[240px] border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          <button id="btnGenerateQRs" class="bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold px-4 py-2 rounded-lg">Update QRs</button>
+          <button onclick="window.print()" class="bg-amber-500 hover:bg-amber-600 text-slate-900 text-sm font-semibold px-4 py-2 rounded-lg">Print All</button>
+        </div>
+      </div>
+      <div id="qrGrid" class="print-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4"></div>
+    </section>
+
+  </main>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-lg opacity-0 pointer-events-none transition-opacity z-50"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, collection, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // =========================================================================
+    // 👇 STEP: APNA FREE FIREBASE CONFIG YAHAN PASTE KAREIN (Live Cross-Device Sync)
+    // Jab tak ye placeholder hai, app Local Mode (same-browser) mein chalega.
+    // =========================================================================
+    const FIREBASE_CONFIG = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    const MENU = [
+      { id: "m1", name: "Paneer Tikka", price: 240, type: "VEG", cat: "Starters" },
+      { id: "m2", name: "Crispy Corn", price: 180, type: "VEG", cat: "Starters" },
+      { id: "m3", name: "Chicken Tikka", price: 290, type: "NON-VEG", cat: "Starters" },
+      { id: "m4", name: "Dal Makhani", price: 260, type: "VEG", cat: "Mains" },
+      { id: "m5", name: "Butter Paneer Masala", price: 290, type: "VEG", cat: "Mains" },
+      { id: "m6", name: "Butter Chicken", price: 340, type: "NON-VEG", cat: "Mains" },
+      { id: "m7", name: "Garlic Naan", price: 60, type: "VEG", cat: "Breads" },
+      { id: "m8", name: "Veg Biryani", price: 250, type: "VEG", cat: "Rice" },
+      { id: "m9", name: "Masala Chai", price: 50, type: "VEG", cat: "Drinks" },
+      { id: "m10", name: "Cold Coffee", price: 120, type: "VEG", cat: "Drinks" }
+    ];
+
+    const LOCAL_KEY = "spiceroute_orders_v2";
+    const useFirebase = FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.apiKey !== "YOUR_API_KEY";
+    let db = null;
+
+    let state = {
+      orders: [],
+      cart: {}, // { itemId: qty }
+      activeOrderId: null,
+      filter: "ALL",
+      search: ""
+    };
+
+    // ---------- Helpers ----------
+    const $ = (id) => document.getElementById(id);
+    function toast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.classList.remove("opacity-0");
+      setTimeout(() => t.classList.add("opacity-0"), 2600);
+    }
+
+    // ---------- Sync Layer (Firebase or LocalStorage) ----------
+    function initSync() {
+      if (useFirebase) {
+        try {
+          const app = initializeApp(FIREBASE_CONFIG);
+          db = getFirestore(app);
+          $("syncBadge").textContent = "● Live Cloud Sync Active (Firebase)";
+          $("syncBadge").className = "text-[11px] text-emerald-400";
+          onSnapshot(collection(db, "orders"), (snap) => {
+            state.orders = snap.docs.map(d => d.data()).sort((a, b) => b.updatedAt - a.updatedAt);
+            renderCounter();
+          });
+          return;
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      $("syncBadge").textContent = "● Local Mode (Firebase config add karein live phone sync ke liye)";
+      const loadLocal = () => {
+        state.orders = JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]").sort((a, b) => b.updatedAt - a.updatedAt);
+        renderCounter();
+      };
+      loadLocal();
+      window.addEventListener("storage", (e) => { if (e.key === LOCAL_KEY) loadLocal(); });
+    }
+
+    async function saveOrder(order) {
+      if (db) {
+        await setDoc(doc(db, "orders", order.id), order);
+      } else {
+        const list = JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]");
+        const idx = list.findIndex(o => o.id === order.id);
+        if (idx >= 0) list[idx] = order; else list.push(order);
+        localStorage.setItem(LOCAL_KEY, JSON.stringify(list));
+        state.orders = list.sort((a, b) => b.updatedAt - a.updatedAt);
+        renderCounter();
+      }
+    }
+
+    // ---------- Tabs ----------
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    function switchTab(tab) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+      $(`tab-${tab}`).classList.remove("hidden");
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        const active = b.dataset.tab === tab;
+        b.className = `tab-btn px-3 py-1.5 rounded-md font-medium ${active ? "bg-amber-500 text-slate-900" : "text-slate-300 hover:text-white"}`;
+      });
+      if (tab === "qr") generateQRs();
+    }
+
+    // ---------- Customer View ----------
+    function populateTables() {
+      const sel = $("custTable");
+      for (let i = 1; i <= 10; i++) {
+        sel.innerHTML += `<option value="${i}">Table ${i}</option>`;
+      }
+      const urlTable = new URLSearchParams(window.location.search).get("table");
+      if (urlTable && +urlTable >= 1 && +urlTable <= 10) sel.value = urlTable;
+      $("cartTableTag").textContent = `Table ${sel.value}`;
+      sel.addEventListener("change", () => {
+        $("cartTableTag").textContent = `Table ${sel.value}`;
+        state.activeOrderId = null;
+        $("orderStatusBanner").classList.add("hidden");
+      });
+    }
+
+    function loadOrResumeOrder() {
+      const table = Number($("custTable").value);
+      const mobile = $("custMobile").value.trim();
+      if (!/^\d{10}$/.test(mobile)) {
+        toast("Please enter a valid 10-digit mobile number.");
+        return;
+      }
+      const existing = state.orders.find(o => o.table === table && o.mobile === mobile && o.status !== "CLOSED");
+      const banner = $("orderStatusBanner");
+      banner.classList.remove("hidden");
+
+      if (existing) {
+        state.activeOrderId = existing.id;
+        state.cart = {};
+        existing.items.forEach(i => { state.cart[i.id] = i.qty; });
+        banner.className = "mt-3 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200";
+        banner.textContent = `Active order mil gaya (Status: ${existing.status})! Aap items add ya remove karke "Update Order" daba sakte hain.`;
+        $("btnSubmitOrder").textContent = "Update Existing Order";
+        toast("Active order loaded!");
+      } else {
+        state.activeOrderId = null;
+        state.cart = {};
+        banner.className = "mt-3 px-3 py-2 rounded-lg text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200";
+        banner.textContent = `Table ${table} ke liye naya order shuru ho gaya hai. Menu se items add karein.`;
+        $("btnSubmitOrder").textContent = "Submit Order to Counter";
+      }
+      renderMenu();
+      renderCart();
+    }
+
+    $("btnLoadOrder").addEventListener("click", loadOrResumeOrder);
+    $("btnSimRescan").addEventListener("click", () => {
+      state.cart = {};
+      state.activeOrderId = null;
+      renderMenu();
+      renderCart();
+      toast("QR Re-scan simulated! Apna Mobile Number daal kar 'Start / Resume Order' dabayein.");
+    });
+
+    function renderMenu() {
+      const grid = $("menuGrid");
+      const items = MENU.filter(m =>
+        (state.filter === "ALL" || m.type === state.filter) &&
+        m.name.toLowerCase().includes(state.search.toLowerCase())
+      );
+      grid.innerHTML = items.map(item => {
+        const qty = state.cart[item.id] || 0;
+        const badge = item.type === "VEG"
+          ? `<span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-600 mr-1"></span>`
+          : `<span class="inline-block w-2.5 h-2.5 rounded-full bg-rose-600 mr-1"></span>`;
+        return `
+          <div class="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
+            <div>
+              <p class="text-[11px] text-slate-400">${item.cat}</p>
+              <h3 class="font-semibold text-sm flex items-center">${badge}${item.name}</h3>
+              <p class="text-sm font-bold text-slate-800 mt-0.5">₹${item.price}</p>
+            </div>
+            ${qty === 0
+              ? `<button data-add="${item.id}" class="px-3 py-1.5 text-xs font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg">+ Add</button>`
+              : `<div class="flex items-center gap-2 bg-slate-900 text-white rounded-lg px-2 py-1 text-xs font-bold">
+                   <button data-dec="${item.id}" class="px-1.5">−</button>
+                   <span>${qty}</span>
+                   <button data-add="${item.id}" class="px-1.5">+</button>
+                 </div>`
+            }
+          </div>`;
+      }).join("");
+    }
+
+    $("menuGrid").addEventListener("click", (e) => {
+      const addId = e.target.dataset.add;
+      const decId = e.target.dataset.dec;
+      if (addId) { state.cart[addId] = (state.cart[addId] || 0) + 1; renderMenu(); renderCart(); }
+      if (decId) {
+        if (state.cart[decId] > 1) state.cart[decId]--; else delete state.cart[decId];
+        renderMenu(); renderCart();
+      }
+    });
+
+    $("menuSearch").addEventListener("input", (e) => { state.search = e.target.value; renderMenu(); });
+    document.querySelectorAll(".filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.filter = btn.dataset.filter;
+        document.querySelectorAll(".filter-btn").forEach(b => {
+          const active = b.dataset.filter === state.filter;
+          b.className = `filter-btn px-3 py-1.5 rounded-full font-medium ${active ? "bg-slate-900 text-white" : "bg-white border border-slate-300 text-slate-700"}`;
+        });
+        renderMenu();
+      });
+    });
+
+    function renderCart() {
+      const entries = Object.entries(state.cart).map(([id, qty]) => {
+        const item = MENU.find(m => m.id === id);
+        return { ...item, qty };
+      });
+      const container = $("cartItems");
+      if (!entries.length) {
+        container.innerHTML = `<p class="text-slate-400 text-xs py-6 text-center">Cart khali hai. Menu se items add karein.</p>`;
+        $("cartSubtotal").textContent = "₹0";
+        $("cartGst").textContent = "₹0";
+        $("cartTotal").textContent = "₹0";
+        return;
+      }
+      container.innerHTML = entries.map(i => `
+        <div class="py-2 flex justify-between items-center">
+          <div>
+            <p class="font-medium text-slate-800">${i.name}</p>
+            <p class="text-xs text-slate-400">₹${i.price} × ${i.qty}</p>
+          </div>
+          <span class="font-semibold">₹${i.price * i.qty}</span>
+        </div>`).join("");
+
+      const sub = entries.reduce((s, i) => s + i.price * i.qty, 0);
+      const gst = Math.round(sub * 0.05);
+      $("cartSubtotal").textContent = `₹${sub}`;
+      $("cartGst").textContent = `₹${gst}`;
+      $("cartTotal").textContent = `₹${sub + gst}`;
+    }
+
+    $("btnSubmitOrder").addEventListener("click", async () => {
+      const table = Number($("custTable").value);
+      const mobile = $("custMobile").value.trim();
+      if (!/^\d{10}$/.test(mobile)) { toast("Pehle 10-digit mobile number daalein."); return; }
+
+      const items = Object.entries(state.cart).map(([id, qty]) => {
+        const m = MENU.find(x => x.id === id);
+        return { id: m.id, name: m.name, price: m.price, qty };
+      });
+      if (!items.length) { toast("Kam se kam 1 item add karein."); return; }
+
+      const sub = items.reduce((s, i) => s + i.price * i.qty, 0);
+      const total = sub + Math.round(sub * 0.05);
+      const existing = state.orders.find(o => o.table === table && o.mobile === mobile && o.status !== "CLOSED");
+
+      let diffNote = "";
+      if (existing) {
+        const diffs = [];
+        const oldMap = Object.fromEntries(existing.items.map(i => [i.id, i]));
+        const newMap = Object.fromEntries(items.map(i => [i.id, i]));
+        const allIds = new Set([...Object.keys(oldMap), ...Object.keys(newMap)]);
+        allIds.forEach(id => {
+          const oldQ = oldMap[id]?.qty || 0;
+          const newQ = newMap[id]?.qty || 0;
+          const name = newMap[id]?.name || oldMap[id]?.name;
+          if (newQ > oldQ) diffs.push(`+${newQ - oldQ} ${name}`);
+          if (newQ < oldQ) diffs.push(`-${oldQ - newQ} ${name}`);
+        });
+        diffNote = diffs.join(", ") || "No item change";
+      }
+
+      const orderObj = {
+        id: existing ? existing.id : `T${table}_${mobile}_${Date.now()}`,
+        table,
+        mobile,
+        items,
+        total,
+        status: existing ? existing.status : "NEW",
+        isUpdated: Boolean(existing),
+        diffNote,
+        updatedAt: Date.now()
+      };
+
+      await saveOrder(orderObj);
+      state.activeOrderId = orderObj.id;
+      $("btnSubmitOrder").textContent = "Update Existing Order";
+      toast(existing ? "Order updated at Main Counter!" : "Order sent to Main Counter!");
+    });
+
+    // ---------- Main Counter View ----------
+    function renderCounter() {
+      const active = state.orders.filter(o => o.status !== "CLOSED");
+      $("activeCountBadge").textContent = active.length;
+      $("kpiActive").textContent = active.length;
+      $("kpiNew").textContent = active.filter(o => o.status === "NEW" || o.isUpdated).length;
+      $("kpiPrep").textContent = active.filter(o => o.status === "PREPARING").length;
+      $("kpiRev").textContent = `₹${state.orders.reduce((s, o) => s + o.total, 0)}`;
+
+      // Table Map
+      const occupiedTables = new Set(active.map(o => o.table));
+      $("tableMap").innerHTML = Array.from({ length: 10 }, (_, idx) => {
+        const t = idx + 1;
+        const occ = occupiedTables.has(t);
+        return `<div class="py-2 rounded-lg text-center text-xs font-bold border ${occ ? "bg-amber-500 text-slate-900 border-amber-600" : "bg-slate-50 text-slate-400 border-slate-200"}">T${t}</div>`;
+      }).join("");
+
+      const box = $("counterOrders");
+      if (!active.length) {
+        box.innerHTML = `<div class="col-span-full bg-white p-8 rounded-xl border border-slate-200 text-center text-slate-400 text-sm">Abhi koi active order nahi hai.</div>`;
+        return;
+      }
+
+      box.innerHTML = active.map(o => `
+        <div class="bg-white rounded-2xl border ${o.isUpdated ? "border-amber-400 ring-2 ring-amber-100" : "border-slate-200"} p-4 shadow-sm">
+          <div class="flex items-start justify-between mb-2">
+            <div>
+              <span class="bg-slate-900 text-white text-xs font-bold px-2.5 py-1 rounded-md">Table ${o.table}</span>
+              <span class="text-xs text-slate-500 ml-2">📞 ${o.mobile}</span>
+            </div>
+            <div class="flex gap-1">
+              ${o.isUpdated ? `<span class="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">EDITED</span>` : ""}
+              <span class="bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-0.5 rounded-full">${o.status}</span>
+            </div>
+          </div>
+          ${o.diffNote ? `<p class="text-xs bg-amber-50 text-amber-900 px-2.5 py-1.5 rounded-lg mb-2 font-medium">Changes: ${o.diffNote}</p>` : ""}
+          <ul class="text-sm divide-y divide-slate-100 my-2">
+            ${o.items.map(i => `<li class="py-1 flex justify-between"><span>${i.name} × <b>${i.qty}</b></span><span>₹${i.price * i.qty}</span></li>`).join("")}
+          </ul>
+          <div class="flex items-center justify-between border-t border-slate-100 pt-2 mt-2">
+            <span class="font-bold text-base">Total: ₹${o.total}</span>
+            <div class="flex gap-1.5 text-xs">
+              ${o.status === "NEW" ? `<button data-status="PREPARING" data-oid="${o.id}" class="bg-blue-600 text-white px-2.5 py-1.5 rounded-lg font-semibold">Prepare</button>` : ""}
+              ${o.status !== "SERVED" ? `<button data-status="SERVED" data-oid="${o.id}" class="bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg font-semibold">Served</button>` : ""}
+              <button data-status="CLOSED" data-oid="${o.id}" class="bg-slate-800 text-white px-2.5 py-1.5 rounded-lg font-semibold">Paid & Close</button>
+            </div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    $("counterOrders").addEventListener("click", async (e) => {
+      const status = e.target.dataset.status;
+      const oid = e.target.dataset.oid;
+      if (!status || !oid) return;
+      const order = state.orders.find(o => o.id === oid);
+      if (!order) return;
+      await saveOrder({ ...order, status, isUpdated: false, updatedAt: Date.now() });
+      toast(`Table ${order.table} marked as ${status}`);
+    });
+
+    // ---------- QR Setup ----------
+    function generateQRs() {
+      const base = ($("qrBaseUrl").value.trim() || (window.location.origin + window.location.pathname)).replace(/\/+$/, "");
+      $("qrBaseUrl").value = base;
+      const grid = $("qrGrid");
+      grid.innerHTML = "";
+      for (let i = 1; i <= 10; i++) {
+        const url = `${base}/?table=${i}`;
+        const card = document.createElement("div");
+        card.className = "qr-card bg-white p-4 rounded-xl border border-slate-200 flex flex-col items-center text-center";
+        card.innerHTML = `
+          <span class="text-xs font-bold uppercase tracking-wider text-amber-600 mb-1">SpiceRoute</span>
+          <h3 class="font-bold text-lg mb-2">Table ${i}</h3>
+          <div id="qr-box-${i}" class="p-2 bg-white"></div>
+          <p class="text-[10px] text-slate-400 break-all mt-2 mb-3">${url}</p>
+          <button data-dl="${i}" class="no-print text-xs font-semibold bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg w-full">Download PNG</button>
+        `;
+        grid.appendChild(card);
+        new QRCode(document.getElementById(`qr-box-${i}`), { text: url, width: 150, height: 150, correctLevel: QRCode.CorrectLevel.H });
+      }
+    }
+
+    $("btnGenerateQRs").addEventListener("click", generateQRs);
+    $("qrGrid").addEventListener("click", (e) => {
+      const t = e.target.dataset.dl;
+      if (!t) return;
+      const box = document.getElementById(`qr-box-${t}`);
+      const src = box.querySelector("canvas")?.toDataURL("image/png") || box.querySelector("img")?.src;
+      if (!src) return;
+      const a = document.createElement("a");
+      a.href = src;
+      a.download = `Table-${t}-QR.png`;
+      a.click();
+    });
+
+    // Init
+    populateTables();
+    renderMenu();
+    renderCart();
+    initSync();
+  </script>
+</body>
+</html>
